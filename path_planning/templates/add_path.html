@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Old Logic - Simulator</title>
+
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css">
+    <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
+
+    <style>
+        body {
+            margin: 0;
+            font-family: Arial;
+            background: #2c3e50;
+        }
+
+        #map {
+            height: 100vh;
+            width: 100%;
+        }
+
+        #header {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            z-index: 1000;
+        }
+
+        .top-bar {
+            background: rgba(0, 0, 0, .85);
+            padding: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+
+        .top-bar h2 {
+            margin: 0;
+            color: white;
+            font-size: 18px;
+        }
+
+        .back-btn {
+            position: absolute;
+            left: 8px;
+            background: #7f8c8d;
+            color: white;
+            padding: 7px 11px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+
+        .panel {
+            background: rgba(0, 0, 0, .72);
+            padding: 8px;
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+        }
+
+        .controls,
+        .buttons {
+            display: flex;
+            gap: 8px;
+            justify-content: center;
+        }
+
+        select {
+            padding: 7px;
+            border-radius: 5px;
+            border: none;
+            width: 180px;
+        }
+
+        .btn {
+            padding: 7px 12px;
+            border: none;
+            border-radius: 5px;
+            color: white;
+            cursor: pointer;
+            font-weight: bold;
+            width: 180px;
+        }
+
+        .path {
+            background: #9b59b6;
+        }
+
+        .save {
+            background: #2ecc71;
+        }
+
+        #status {
+            font-size: 13px;
+            color: #ecf0f1;
+            text-align: center;
+        }
+
+        .simulator {
+            position: fixed;
+            bottom: 8px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 2000;
+            width: min(680px, 94vw);
+            background: rgba(0, 0, 0, .82);
+            padding: 7px 10px;
+            border-radius: 8px;
+            box-shadow: 0 2px 12px rgba(0, 0, 0, .4);
+        }
+
+        .simulator-title {
+            color: white;
+            text-align: center;
+            font-size: 13px;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+
+        .simulator-buttons {
+            display: flex;
+            justify-content: center;
+            gap: 6px;
+        }
+
+        .sim-btn {
+            padding: 5px 12px;
+            border: none;
+            border-radius: 5px;
+            color: white;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 12px;
+        }
+
+        .play-btn {
+            background: #27ae60;
+        }
+
+        .pause-btn {
+            background: #f39c12;
+        }
+
+        .reset-btn {
+            background: #e74c3c;
+        }
+
+        .sim-btn:disabled {
+            opacity: .4;
+            cursor: not-allowed;
+        }
+
+        #pathSlider {
+            width: 100%;
+            margin: 5px 0 2px;
+            cursor: pointer;
+        }
+
+        #pathSlider:disabled {
+            opacity: .4;
+            cursor: not-allowed;
+        }
+
+        #simulatorInfo {
+            color: #ecf0f1;
+            text-align: center;
+            font-size: 11px;
+        }
+
+        .vehicle-marker {
+            width: 18px;
+            height: 18px;
+            background: #0095ff;
+            border: 3px solid white;
+            border-radius: 50%;
+            box-shadow: 0 0 0 2px #2980b9, 0 0 10px rgba(0, 0, 0, .8);
+        }
+
+        .start-label {
+            background: #27ae60;
+            color: white;
+            border: none;
+            font-weight: bold;
+        }
+
+        .end-label {
+            background: #e74c3c;
+            color: white;
+            border: none;
+            font-weight: bold;
+        }
+
+        .tractor-marker {
+            width: 40px;
+            height: 40px;
+            position: relative;
+            filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35));
+        }
+
+        .tractor-body {
+            position: absolute;
+            width: 34px;
+            height: 24px;
+            left: 3px;
+            top: 8px;
+        }
+
+        /* Main tractor chassis */
+        .tractor-body::after {
+            content: "";
+            position: absolute;
+            width: 29px;
+            height: 8px;
+            left: 3px;
+            bottom: 5px;
+            background: #0066b3;
+            border-radius: 3px 5px 3px 3px;
+            border: 1px solid #004b82;
+            z-index: 3;
+        }
+
+        /* Tractor cabin */
+        .tractor-cabin {
+            position: absolute;
+            width: 15px;
+            height: 15px;
+            left: 9px;
+            top: 0;
+            background: #0875c1;
+            border: 2px solid #004b82;
+            border-radius: 2px 3px 0 0;
+            z-index: 4;
+        }
+
+        /* Cabin window */
+        .tractor-cabin::after {
+            content: "";
+            position: absolute;
+            width: 9px;
+            height: 8px;
+            left: 2px;
+            top: 2px;
+            background: #b9e6f7;
+            border: 1px solid #003f6c;
+            border-radius: 1px;
+        }
+
+        /* Hood */
+        .tractor-hood {
+            position: absolute;
+            width: 15px;
+            height: 8px;
+            right: 0;
+            top: 10px;
+            background: #0066b3;
+            border: 1px solid #004b82;
+            border-radius: 1px 4px 2px 1px;
+            z-index: 4;
+        }
+
+        /* Front grille */
+        .tractor-hood::after {
+            content: "";
+            position: absolute;
+            width: 3px;
+            height: 5px;
+            right: -2px;
+            top: 1px;
+            background: #333;
+            border-radius: 1px;
+        }
+
+        /* Exhaust pipe */
+        .tractor-exhaust {
+            position: absolute;
+            width: 3px;
+            height: 9px;
+            left: 5px;
+            top: 2px;
+            background: #333;
+            border-radius: 2px 2px 0 0;
+            z-index: 5;
+        }
+
+        .tractor-exhaust::after {
+            content: "";
+            position: absolute;
+            width: 6px;
+            height: 3px;
+            left: -1.5px;
+            top: -2px;
+            background: #333;
+            border-radius: 50%;
+        }
+
+        /* Wheels */
+        .tractor-wheel {
+            position: absolute;
+            border-radius: 50%;
+            background: #222;
+            border: 2px solid #111;
+            z-index: 6;
+        }
+
+        .tractor-wheel::after {
+            content: "";
+            position: absolute;
+            width: 45%;
+            height: 45%;
+            left: 27.5%;
+            top: 27.5%;
+            border-radius: 50%;
+            background: #aaa;
+            border: 1px solid #777;
+        }
+
+        .tractor-wheel-rear {
+            width: 15px;
+            height: 15px;
+            left: 4px;
+            bottom: 0;
+        }
+
+        .tractor-wheel-front {
+            width: 9px;
+            height: 9px;
+            right: 0;
+            bottom: 2px;
+        }
+
+
+        @media (max-width: 700px) {
+
+            .controls,
+            .buttons {
+                flex-wrap: wrap;
+            }
+
+            select,
+            .btn {
+                width: 145px;
+            }
+        }
+
+        .coverage-stats {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 5px;
+            margin: 7px 0;
+            color: white;
+            text-align: center;
+            font-size: 11px
+        }
+
+        .coverage-stats div {
+            background: #ffffff1b;
+            border-radius: 5px;
+            padding: 5px
+        }
+
+        .coverage-stats strong {
+            display: block;
+            font-size: 15px;
+            margin-top: 2px
+        }
+
+        .coverage-legend {
+            text-align: center;
+            color: #eee;
+            font-size: 11px
+        }
+
+        .coverage-legend i {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            margin: 0 4px 0 10px
+        }
+
+        .coverage-overlay {
+            image-rendering: auto !important
+        }
+
+        @media(max-width:550px) {
+            .coverage-stats {
+                grid-template-columns: repeat(2, 1fr)
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="header">
+        <div class="top-bar">
+            <button class="back-btn" onclick="goBack()">⬅ Back</button>
+            <h2>🧭 Path Planner</h2>
+        </div>
+
+        <div class="panel">
+            <div class="controls">
+                <select id="tractorSelect"></select>
+                <select id="implementSelect"></select>
+                <select id="farmSelect" onchange="onFarmChange()"></select>
+            </div>
+
+            <div class="buttons">
+                <button class="btn path" onclick="generatePath()">Generate Path</button>
+                <button class="btn save" onclick="saveConfig()">💾 Save</button>
+            </div>
+
+            <div id="status"></div>
+        </div>
+    </div>
+
+    <div id="map"></div>
+
+    <div class="simulator">
+        <div class="simulator-title">🚜 Path Simulator</div>
+        <div class="simulator-buttons"><button id="playPauseButton" class="sim-btn play-btn" type="button"
+                onclick="toggleSimulation()" title="Play" aria-label="Play" disabled>▶</button></div>
+        <input type="range" id="pathSlider" min="0" max="1000" value="0" step="1" disabled oninput="sliderChanged()"
+            aria-label="Path progress">
+        <div class="coverage-stats">
+            <div>Covered<strong id="coveredArea">0.00 m²</strong></div>
+            <div>Uncovered<strong id="uncoveredArea">0.00 m²</strong></div>
+            <div>Overlapped<strong id="overlapArea">0.00 m²</strong></div>
+            <div>Coverage<strong id="coveragePercent">0.0%</strong></div>
+        </div>
+        <div class="coverage-legend"><i style="background:#39d986"></i>Covered once <i
+                style="background:#ff5733"></i>Overlap</div>
+        <div id="simulatorInfo">Generate a path to start simulation</div>
+    </div>
+    <script>
+        const ACCESS_TOKEN = "pk.eyJ1Ijoic3VtaXRjaGF0dGVyamVlIiwiYSI6ImNrd2prODhoazB6enIycHBrZmRrY2FtMGkifQ.WS22x5YJykpK9aFATKT8EA";
+        const map = L.map("map").setView([12.786944, 77.690875], 19);
+        L.tileLayer(`https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}@2x.png?access_token=${ACCESS_TOKEN}`,
+            { maxZoom: 24, tileSize: 512, zoomOffset: -1 }).addTo(map);
+        const R = 6371008.8, SPEED = 15, MAX_CELLS = 650000, MAX_DISPLAY_PIXELS = 8000000;
+        let tractors = [], implements = [], farms = [], generatedPath = [], animationPath = [], cumulative = [];
+        let farmPolygon = null, pathPolyline = null, headline = null, coveredPath = null, vehicleMarker = null;
+        let startMarker = null, endMarker = null, overlay = null, grid = null;
+        let position = 0, applied = -1, running = false, frame = null, previousTime = null, requestVersion = 0;
+        let dirty = false, lastDraw = 0;
+        const el = id => document.getElementById(id);
+        function status(message, color = "white") { el("status").textContent = message; el("status").style.color = color; }
+        function remove(layer) { if (layer && map.hasLayer(layer)) map.removeLayer(layer); }
+        async function json(url, options) { const r = await fetch(url, options); if (!r.ok) throw Error(`${url}: HTTP ${r.status}`); return r.json(); }
+        async function loadData() {
+            try {
+                [tractors, implements, farms] = await Promise.all([json("/tractor/get_tractors"), json("/implement/get_implements"), json("/farm/get_farms")]);
+                for (const [id, items] of [["tractorSelect", tractors], ["implementSelect", implements], ["farmSelect", farms]]) {
+                    if (!Array.isArray(items)) throw Error(`${id} is not an array`);
+                    const select = el(id); select.replaceChildren(new Option("Select", ""));
+                    items.forEach(item => select.add(new Option(item.name, item.name)));
+                }
+            } catch (e) { console.error(e); status(`Loading failed: ${e.message}`, "#ff7777"); }
+        }
+        function point(p) {
+            const v = Array.isArray(p) ? [Number(p[0]), Number(p[1])] : [Number(p.lat), Number(p.lng ?? p.lon)];
+            if (!v.every(Number.isFinite) || Math.abs(v[0]) > 90 || Math.abs(v[1]) > 180) throw Error("Invalid latitude/longitude"); return v;
+        }
+        function boundaryPolygons(v) {
+            if (typeof v === "string") v = JSON.parse(v);
+            if (v && v.type === "Feature") v = v.geometry;
+            if (v && (v.type === "Polygon" || v.type === "MultiPolygon")) {
+                const polys = v.type === "Polygon" ? [v.coordinates] : v.coordinates;
+                return polys.map(poly => poly.map(ring => ring.map(p => point([p[1], p[0]]))));
+            }
+            if (!Array.isArray(v) || !v.length) throw Error("Missing farm boundary");
+            const isPoint = p => Array.isArray(p) ? typeof p[0] === "number" : p && typeof p.lat === "number";
+            const polys = isPoint(v[0]) ? [[v]] : isPoint(v[0][0]) ? [v] : v;
+            return polys.map(poly => poly.map(ring => ring.map(point)));
+        }
+        function projection(boundary) {
+            const polys = boundaryPolygons(boundary), all = polys.flat(2);
+            if (all.length < 3) throw Error("Farm needs at least three boundary points");
+            const lat = all.reduce((s, p) => s + p[0], 0) / all.length, lon = all.reduce((s, p) => s + p[1], 0) / all.length;
+            const cos = Math.cos(lat * Math.PI / 180);
+            if (Math.abs(cos) < 1e-8) throw Error("Farm too close to a pole");
+            const xy = p => ({ x: (p[1] - lon) * Math.PI / 180 * R * cos, y: (p[0] - lat) * Math.PI / 180 * R });
+            const ll = (x, y) => [lat + y / R * 180 / Math.PI, lon + x / (R * cos) * 180 / Math.PI];
+            return { polys: polys.map(poly => poly.map(ring => ring.map(xy))), xy, ll };
+        }
+        function inRing(x, y, ring) {
+            let inside = false;
+            for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+                const a = ring[i], b = ring[j]; if ((a.y > y) !== (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+            } return inside;
+        }
+        function inFarm(x, y, polys) { return polys.some(poly => inRing(x, y, poly[0]) && poly.slice(1).every(hole => !inRing(x, y, hole))); }
+        function widthOf(implement) {
+            for (const key of ["working_width", "workingWidth", "implement_width", "implementWidth", "swath_width", "swathWidth", "width_m", "widthMeters", "width"]) {
+                const raw = implement?.[key]; if (raw !== undefined && raw !== null && String(raw).trim() !== "") {
+                    const n = Number(raw); if (Number.isFinite(n) && n > 0) return n;
+                }
+            } throw Error("Selected implement needs a positive width in metres");
+        }
+        function stop() {
+            running = false; if (frame !== null) cancelAnimationFrame(frame); frame = null; previousTime = null;
+            const b = el("playPauseButton"); b.textContent = "▶"; b.title = "Play"; b.setAttribute("aria-label", "Play");
+        }
+        function clear() {
+            stop();[pathPolyline, headline, coveredPath, vehicleMarker, startMarker, endMarker, overlay].forEach(remove);
+            pathPolyline = headline = coveredPath = vehicleMarker = startMarker = endMarker = overlay = null;
+            generatedPath = []; animationPath = []; cumulative = []; grid = null; position = 0; applied = -1; dirty = false;
+            el("pathSlider").value = 0; el("pathSlider").disabled = true; el("playPauseButton").disabled = true;
+            el("simulatorInfo").textContent = "Generate a path to start simulation"; metrics();
+        }
+        function onFarmChange() {
+            requestVersion++; clear(); remove(farmPolygon); farmPolygon = null;
+            const farm = farms.find(f => f.name === el("farmSelect").value);
+            if (farm) try {
+                farmPolygon = L.polygon(boundaryPolygons(farm.boundary), { color: "white", weight: 2, fillOpacity: .03 }).addTo(map);
+                map.fitBounds(farmPolygon.getBounds());
+            } catch (e) { status(e.message, "#ff7777"); }
+        }
+        function samplePath(path, pr, width, cell) {
+            const spacing = Math.max(.02, Math.min(cell / 2, width / 5));
+            const result = [point(path[0])]; let length = 0;
+            for (let i = 1; i < path.length; i++) {
+                const a = point(path[i - 1]), b = point(path[i]), p = pr.xy(a), q = pr.xy(b), dist = Math.hypot(q.x - p.x, q.y - p.y);
+                length += dist; if (length / spacing > 350000) throw Error("Path too long for browser simulation");
+                const steps = Math.max(1, Math.ceil(dist / spacing));
+                for (let j = 1; j <= steps; j++) { const t = j / steps; result.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+            } return result;
+        }
+        function initGrid(boundary, width) {
+            const pr = projection(boundary), verts = pr.polys.flat(2);
+            const minX = Math.min(...verts.map(p => p.x)), maxX = Math.max(...verts.map(p => p.x));
+            const minY = Math.min(...verts.map(p => p.y)), maxY = Math.max(...verts.map(p => p.y));
+            if (maxX <= minX || maxY <= minY) throw Error("Farm boundary has zero area");
+            let cell = Math.max(.12, Math.min(.35, width / 8));
+            cell = Math.max(cell, Math.sqrt((maxX - minX) * (maxY - minY) / MAX_CELLS));
+            let cols = Math.ceil((maxX - minX) / cell), rows = Math.ceil((maxY - minY) / cell);
+            while (cols * rows > MAX_CELLS) { cell *= 1.01; cols = Math.ceil((maxX - minX) / cell); rows = Math.ceil((maxY - minY) / cell); }
+            const inside = new Uint8Array(cols * rows); let total = 0;
+            for (let row = 0; row < rows; row++)for (let col = 0; col < cols; col++) {
+                const idx = row * cols + col, x = minX + (col + .5) * cell, y = maxY - (row + .5) * cell;
+                if (inFarm(x, y, pr.polys)) { inside[idx] = 1; total++; }
+            }
+            if (!total) throw Error("Farm too small for coverage grid");
+            // Measurement grid stays at the original resolution; display is independent.
+            const scale = Math.max(1, Math.min(4, Math.floor(4096 / Math.max(cols, rows)), Math.floor(Math.sqrt(MAX_DISPLAY_PIXELS / (cols * rows)))));
+            const canvas = document.createElement("canvas"); canvas.width = cols * scale; canvas.height = rows * scale;
+            const ctx = canvas.getContext("2d"); if (!ctx) throw Error("Canvas 2D unavailable");
+            const green = document.createElement("canvas"); green.width = canvas.width; green.height = canvas.height;
+            const greenCtx = green.getContext("2d"); if (!greenCtx) throw Error("Canvas 2D unavailable");
+            // Clip the smooth swept footprint to the actual farm polygon (including holes).
+            greenCtx.beginPath();
+            for (const poly of pr.polys) for (const ring of poly) {
+                ring.forEach((p, i) => {
+                    const x = (p.x - minX) / cell * scale, y = (maxY - p.y) / cell * scale;
+                    if (i === 0) greenCtx.moveTo(x, y); else greenCtx.lineTo(x, y);
+                }); greenCtx.closePath();
+            }
+            greenCtx.clip("evenodd");
+            greenCtx.lineWidth = width / cell * scale; greenCtx.lineJoin = "round"; greenCtx.lineCap = "round";
+            greenCtx.strokeStyle = "rgba(57,217,134,.78)";
+            grid = {
+                ...pr, minX, maxY, cell, cols, rows, inside, total, width, scale, canvas, ctx, green, greenCtx,
+                visits: new Uint16Array(cols * rows), lastSeen: new Int32Array(cols * rows).fill(-2), covered: 0, overlapped: 0
+            };
+            const sw = pr.ll(minX, maxY - rows * cell), ne = pr.ll(minX + cols * cell, maxY);
+            overlay = L.imageOverlay(canvas.toDataURL("image/png"), [sw, ne], { opacity: 1, interactive: false, className: "coverage-overlay" }).addTo(map);
+            return cell;
+        }
+        function px(p) { const q = grid.xy(p); return [(q.x - grid.minX) / grid.cell * grid.scale, (grid.maxY - q.y) / grid.cell * grid.scale]; }
+        function drawGreen(from, to) {
+            if (!grid || to < from) return;
+            const ctx = grid.greenCtx;
+            if (from === 0) { const [x, y] = px(animationPath[0]); ctx.beginPath(); ctx.arc(x, y, grid.width / grid.cell * grid.scale / 2, 0, Math.PI * 2); ctx.fillStyle = "rgba(57,217,134,.78)"; ctx.fill(); }
+            if (to === 0) return;
+            ctx.beginPath(); const [x, y] = px(animationPath[Math.max(0, from - 1)]); ctx.moveTo(x, y);
+            for (let i = Math.max(1, from); i <= to; i++) { const [a, b] = px(animationPath[i]); ctx.lineTo(a, b); }
+            ctx.stroke(); dirty = true;
+        }
+        function stamp(i) {
+            const g = grid, c = g.xy(animationPath[i]); let before = i - 1, after = i + 1;
+            while (before >= 0 && cumulative[before] === cumulative[i]) before--;
+            while (after < animationPath.length && cumulative[after] === cumulative[i]) after++;
+            const a = g.xy(animationPath[Math.max(0, before)]), b = g.xy(animationPath[Math.min(animationPath.length - 1, after)]);
+            const len = Math.hypot(b.x - a.x, b.y - a.y); if (!len) return;
+            const nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len, half = g.width / 2, pad = g.cell * .72;
+            const c0 = Math.max(0, Math.floor((c.x - Math.abs(nx) * half - pad - g.minX) / g.cell));
+            const c1 = Math.min(g.cols - 1, Math.floor((c.x + Math.abs(nx) * half + pad - g.minX) / g.cell));
+            const r0 = Math.max(0, Math.floor((g.maxY - c.y - Math.abs(ny) * half - pad) / g.cell));
+            const r1 = Math.min(g.rows - 1, Math.floor((g.maxY - c.y + Math.abs(ny) * half + pad) / g.cell));
+            for (let row = r0; row <= r1; row++)for (let col = c0; col <= c1; col++) {
+                const idx = row * g.cols + col; if (!g.inside[idx]) continue;
+                const dx = g.minX + (col + .5) * g.cell - c.x, dy = g.maxY - (row + .5) * g.cell - c.y;
+                if (Math.abs(dx * nx + dy * ny) > half + g.cell * .35 || Math.abs(-dx * ny + dy * nx) > g.cell * .55) continue;
+                if (g.lastSeen[idx] === i - 1) { g.lastSeen[idx] = i; continue; }
+                g.lastSeen[idx] = i; const old = g.visits[idx]; if (old < 65535) g.visits[idx]++;
+                if (old === 0) g.covered++;
+                else if (old === 1) g.overlapped++;
+            }
+        }
+        function resetCoverage() {
+            if (!grid) return; grid.visits.fill(0); grid.lastSeen.fill(-2);
+            grid.covered = grid.overlapped = 0; grid.greenCtx.clearRect(0, 0, grid.green.width, grid.green.height);
+            applied = -1; dirty = true;
+        }
+        function refresh(force = false) {
+            if (!grid || !dirty) return;
+            const now = performance.now(); if (!force && now - lastDraw < 100) return;
+            const g = grid, ctx = g.ctx, scale = g.scale; ctx.clearRect(0, 0, g.canvas.width, g.canvas.height);
+            ctx.drawImage(g.green, 0, 0);
+            // Overlay ONLY confirmed 2+ cells. Never smooth orange into an unconfirmed cell.
+            ctx.fillStyle = "rgba(255,87,51,.91)";
+            for (let row = 0; row < g.rows; row++) {
+                let col = 0; while (col < g.cols) {
+                    while (col < g.cols && g.visits[row * g.cols + col] < 2) col++;
+                    const first = col; while (col < g.cols && g.visits[row * g.cols + col] >= 2) col++;
+                    if (first < col) ctx.fillRect(first * scale, row * scale, (col - first) * scale, scale);
+                }
+            }
+            overlay.setUrl(g.canvas.toDataURL("image/png")); lastDraw = now; dirty = false;
+        }
+        function metrics() {
+            const a = grid ? grid.cell * grid.cell : 0, total = grid ? grid.total : 0, covered = grid ? grid.covered : 0, overlap = grid ? grid.overlapped : 0;
+            el("coveredArea").textContent = `${(covered * a).toFixed(2)} m²`;
+            el("uncoveredArea").textContent = `${((total - covered) * a).toFixed(2)} m²`;
+            el("overlapArea").textContent = `${(overlap * a).toFixed(2)} m²`;
+            el("coveragePercent").textContent = `${(total ? 100 * covered / total : 0).toFixed(1)}%`;
+        }
+        function locate(distance) {
+            let lo = 0, hi = cumulative.length - 1;
+            while (lo < hi) { const mid = Math.floor((lo + hi + 1) / 2); if (cumulative[mid] <= distance) lo = mid; else hi = mid - 1; }
+            const next = Math.min(lo + 1, animationPath.length - 1), len = cumulative[next] - cumulative[lo];
+            const t = len ? Math.max(0, Math.min(1, (distance - cumulative[lo]) / len)) : 0;
+            const a = animationPath[lo], b = animationPath[next];
+            return { index: lo, point: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] };
+        }
+        function seek(distance, force = false) {
+            if (!grid) return;
+            const total = cumulative[cumulative.length - 1]; position = Math.max(0, Math.min(total, distance));
+            const { index, point: p } = locate(position), end = position >= total ? animationPath.length - 1 : index;
+            if (end < applied) resetCoverage();
+            const from = applied + 1;
+            for (let i = from; i <= end; i++)stamp(i);
+            if (from <= end) { drawGreen(from, end); dirty = true; }
+            applied = end;
+            vehicleMarker.setLatLng(p);
+            const traveled = animationPath.slice(0, index + 1); if (index < animationPath.length - 1) traveled.push(p);
+            coveredPath.setLatLngs(traveled);
+            el("pathSlider").value = Math.round(position / total * 1000);
+            metrics(); el("simulatorInfo").textContent = `Progress: ${(position / total * 100).toFixed(1)}% | Distance: ${position.toFixed(1)} / ${total.toFixed(1)} m | Lat: ${p[0].toFixed(6)} | Lng: ${p[1].toFixed(6)}`;
+            refresh(force);
+        }
+        function initSimulator() {
+            cumulative = [0]; for (let i = 1; i < animationPath.length; i++) {
+                const a = grid.xy(animationPath[i - 1]), b = grid.xy(animationPath[i]);
+                cumulative.push(cumulative[i - 1] + Math.hypot(b.x - a.x, b.y - a.y));
+            } if (cumulative[cumulative.length - 1] <= 0) throw Error("Path has zero length");
+            startMarker = L.circleMarker(animationPath[0], { radius: 6, color: "white", fillColor: "#27ae60", fillOpacity: 1 }).addTo(map);
+            endMarker = L.circleMarker(animationPath[animationPath.length - 1], { radius: 6, color: "white", fillColor: "#e74c3c", fillOpacity: 1 }).addTo(map);
+            vehicleMarker = L.marker(animationPath[0], { icon: L.divIcon({ className: "", html: '<div class="vehicle-marker"></div>', iconSize: [24, 24], iconAnchor: [12, 12] }), zIndexOffset: 1000 }).addTo(map);
+            coveredPath = L.polyline([animationPath[0]], { color: "#ffea03", weight: 3 }).addTo(map);
+            el("playPauseButton").disabled = false; el("pathSlider").disabled = false; seek(0, true);
+        }
+        async function generatePath() {
+            const tractor = tractors.find(t => t.name === el("tractorSelect").value),
+            implement = implements.find(t => t.name === el("implementSelect").value), farm = farms.find(t => t.name === el("farmSelect").value);
+            if (!tractor || !implement || !farm) { status("Select all fields", "#ff7777"); return; }
+            const version = ++requestVersion; clear(); status("Generating path...", "#ffe16a");
+            try {
+                const width = widthOf(implement), result = await json("/path", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tractor, implement, farm }) });
+                if (version !== requestVersion) return;
+                if (!Array.isArray(result.track) || result.track.length < 2) throw Error("/path returned no valid track");
+                generatedPath = result.track.map(point);
+                const cell = initGrid(farm.boundary, width);
+                // Implement remains down: include interior tracks, turns, and headland
+                // connectors in coverage, in the exact backend path order.
+                animationPath = samplePath(generatedPath, grid, width, cell);
+                initSimulator();
+                if (Array.isArray(result.head) && result.head.length > 1) headline = L.polyline(result.head, { color: "white", weight: 3 }).addTo(map);
+                pathPolyline = L.polyline(generatedPath, { color: "#3167ed", weight: 3, opacity: .7 }).addTo(map);
+                status("Path ready. Press play or drag the slider.", "#7df2a4");
+            } catch (e) { if (version !== requestVersion) return; console.error(e); clear(); status(`Path generation failed: ${e.message}`, "#ff7777"); }
+        }
+        function toggleSimulation() {
+            if (!grid) return; if (running) { stop(); refresh(true); return; }
+            if (position >= cumulative[cumulative.length - 1]) seek(0, true);
+            running = true; previousTime = null; const b = el("playPauseButton"); b.textContent = "⏸"; b.title = "Pause"; b.setAttribute("aria-label", "Pause");
+            frame = requestAnimationFrame(animate);
+        }
+        function animate(t) {
+            if (!running) return; if (previousTime === null) previousTime = t;
+            const dt = Math.min(100, t - previousTime) / 1000; previousTime = t; seek(position + dt * SPEED);
+            if (position >= cumulative[cumulative.length - 1]) { stop(); refresh(true); return; }
+            frame = requestAnimationFrame(animate);
+        }
+        function sliderChanged() { if (!grid) return; stop(); seek(Number(el("pathSlider").value) / 1000 * cumulative[cumulative.length - 1], true); }
+        async function saveConfig() {
+            const tractor = tractors.find(t => t.name === el("tractorSelect").value),
+            implement = implements.find(t => t.name === el("implementSelect").value), farm = farms.find(t => t.name === el("farmSelect").value);
+            if (!tractor || !implement || !farm || !generatedPath.length) { status("Select all fields and generate a path first", "#ff7777"); return; }
+            const name = prompt("Enter Path Name:"); if (!name || !name.trim()) { status("Path name required", "#ff7777"); return; }
+            try {
+                const result = await json("/paths/save_config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: name.trim(), tractor, implement, farm, path: generatedPath }) });
+                if (result.status !== "saved") throw Error("Server did not confirm save"); status(`Saved: ${name.trim()}`, "#7df2a4"); goBack();
+            } catch (e) { console.error(e); status(`Save failed: ${e.message}`, "#ff7777"); }
+        }
+        function goBack() { window.location.href = "/paths"; }
+        for (const id of ["tractorSelect", "implementSelect"]) el(id).addEventListener("change", () => { requestVersion++; clear(); });
+        loadData();
+    </script>
+</body>
+
+</html>
