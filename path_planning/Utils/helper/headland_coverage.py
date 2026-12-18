@@ -103,94 +103,68 @@ def generate_headland_coverage(interior,boundary,width,radius,wheelbase,
     core=G.offset_ring(poly,depth+margin)
     side=1 if sign>0 else -1
     n=len(rings)
-    # Independently choose corner seams for inward and outward movements.
-    inward={};outward={}
-    for k in range(1,n):
-        options=[(e,s) for e in range(len(poly)) if
-                 (s:=_shift(rings[k],rings[k-1],e,width,radius,-side,poly,half,
-                            front_overhang,rear_overhang,core,margin)) is not None]
-        if options: inward[k]=options
+    # Enter H1 on the consecutive boundary, then complete almost a lap.
+    def entry_paths(goal, goal_heading):
+        options=[]
+        for mode,lengths in G.dubins_options(pose,heading,goal,goal_heading,radius):
+            path=G.sample_dubins(pose,heading,goal,goal_heading,radius,mode,lengths,.25)
+            if path is None: continue
+            if not G.footprint_valid(path,poly,width,half,front_overhang,rear_overhang): continue
+            outside=False;invalid=False
+            for p in path:
+                if not G.inside(p,core): outside=True
+                elif outside: invalid=True;break
+            if not invalid: options.append((sum(lengths)*radius,path))
+        return options
+
+    outward={}
     for k in range(n-1):
-        options=[(e,s) for e in range(len(poly)) if
-                 (s:=_shift(rings[k],rings[k+1],e,width,radius,side,poly,half,
-                            front_overhang,rear_overhang,core,margin)) is not None]
-        if options: outward[k]=options
-    if len(outward)!=n-1:
-        raise ValueError('No turning-radius-safe near-corner shift between some headland passes')
-    # Nearest feasible entry: evaluate ALL straight sides on ALL reachable rings.
-    # No artificial intersection test against the entire completed coverage route:
-    # it contains turn arcs and overlapping segments, and a legitimate departure
-    # may intersect them. Instead check the footprint and interior-zone exit.
+        outward[k]={}
+        for e in range(len(poly)):
+            shift=_shift(rings[k],rings[k+1],e,width,radius,side,poly,half,
+                         front_overhang,rear_overhang,core,margin)
+            if shift is not None: outward[k][e]=shift
+    if any(not outward[k] for k in outward):
+        raise ValueError('No radius-safe corner shift between adjacent headland passes')
+
     entries=[]
-    for k,(ring,edges) in enumerate(rings):
-        if any(i not in inward for i in range(1,k+1)): continue
-        for e,edge in enumerate(edges):
-            a,b=ring[edge[0]],ring[edge[1]]
-            h=G.angle(a,b)[0]; length=G.distancebet(a,b)
-            safe=max(1.,front_overhang,rear_overhang)+margin
-            for f in (.1,.2,.35,.5,.65,.8,.9):
-                x=length*f
-                if not safe<x<length-safe: continue
-                target=G.point_on_edge(ring,edge,x)
-                result=G.start_connector(pose,heading,target,h,poly,radius,width,half,
-                                         front_overhang,rear_overhang)
-                if result is None: continue
-                connector=result[1]
-                # Once it enters the headland band it cannot return to the core.
-                left=False; bad=False
-                for p in connector:
-                    if not G.inside(p,core): left=True
-                    elif left: bad=True;break
-                if bad: continue
-                entries.append((result[0],k,e,target,connector))
+    ring,edges=rings[0]
+    for entry_edge,edge in enumerate(edges):
+        # Switch near the corner BEFORE returning to the entry side.
+        corner=(entry_edge-1)%len(poly)
+        if any(corner not in outward[k] for k in range(n-1)): continue
+        a,b=ring[edge[0]],ring[edge[1]]
+        h=G.angle(a,b)[0]
+        length=G.distancebet(a,b)
+        safe=max(1.,front_overhang,rear_overhang)+margin
+        count=max(12,int(length/2))
+        for j in range(1,count):
+            x=length*j/count
+            if not safe<x<length-safe: continue
+            target=G.point_on_edge(ring,edge,x)
+            for cost,path in entry_paths(target,h):
+                entries.append((cost,entry_edge,corner,target,path))
     if not entries:
-        raise ValueError('No footprint-safe Dubins entry to a headland pass; check final interior pose and radius')
-    _,k,entry_edge,entry,connector=min(entries,key=lambda c:c[0])
+        raise ValueError('No footprint-safe entry to H1 with the current final pose and turning radius')
+    _,entry_edge,corner,entry,connector=min(entries,key=lambda c:c[0])
     parts=[connector]
-    def add_ring(idx,edge_a,edge_b,start,end,lap=False):
-        ring,edges=rings[idx]
-        if edge_a==edge_b:
-            route=_section(ring,edges[edge_b],start,end,lap)
+    for k in range(n-1):
+        start,end,shift=outward[k][corner]
+        ring,edges=rings[k]
+        if k==0:
+            route=_entry_section(ring,edges,entry_edge,corner,entry,start)
         else:
-            route=_entry_section(ring,edges,edge_a,edge_b,start,end)
+            route=_section(ring,edges[corner],entry,start,lap=True)
         route=G.densify(route)
         if not G.footprint_valid(route,poly,width,half,front_overhang,rear_overhang):
             raise ValueError('Headland working pass exceeds field boundary')
-        parts.append(route)
-    # Follow entered pass toward a corner, shift inward one pass at a time.
-    first=True
-    while k>0:
-        options=inward[k]
-        # Choose the first reachable corner in forward ring travel.
-        ring,edges=rings[k]
-        def forward_distance(option):
-            e,shift=option
-            start=shift[0]
-            if e==entry_edge:
-                h=G.angle(ring[edges[e][0]],ring[edges[e][1]])[0]
-                a=G.distance_along(ring[edges[e][0]],h,entry)
-                b=G.distance_along(ring[edges[e][0]],h,start)
-                if b>a: return b-a
-            # Other sides require following the ring; approximate ordering.
-            return sum(G.distancebet(a,b) for a,b in zip(
-                _entry_section(ring,edges,entry_edge,e,entry,start),
-                _entry_section(ring,edges,entry_edge,e,entry,start)[1:]))
-        seam,shift=min(options,key=forward_distance)
-        start,end,path=shift
-        add_ring(k,entry_edge,seam,entry,start)
-        parts.append(path)
-        entry=end;entry_edge=seam;k-=1
-    # Inner-to-outer, almost a full lap on each pass, switching near a corner.
-    for k in range(n-1):
-        options=outward[k]
-        # Prefer the same corner when possible; otherwise follow ring to next.
-        seam,shift=min(options,key=lambda o:(o[0]-entry_edge)%len(poly))
-        start,end,path=shift
-        add_ring(k,entry_edge,seam,entry,start,lap=(entry_edge==seam))
-        parts.append(path)
-        entry=end;entry_edge=seam
+        parts.extend([route,shift])
+        entry=end
     ring,edges=rings[-1]
-    add_ring(n-1,entry_edge,entry_edge,entry,entry,lap=True)
+    route=G.densify(_section(ring,edges[corner],entry,entry,lap=True))
+    if not G.footprint_valid(route,poly,width,half,front_overhang,rear_overhang):
+        raise ValueError('Outermost pass exceeds field boundary')
+    parts.append(route)
     for a,b in zip(parts,parts[1:]):
         if G.distancebet(a[-1],b[0])>.01:
             raise ValueError('Disconnected headland route')

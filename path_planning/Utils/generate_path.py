@@ -422,7 +422,7 @@ class Path_plan:
         
         area= Geodesy.area_of(polygon)
         print(f"===========================")
-        print(f"Area = {area/10000:.3f} ha")   
+        print(f"Area = {area/4047:.3f} ac")   
         coord = (max(inf_data, key=inf_data.get))
         
         lis=list(coord[0])
@@ -737,9 +737,9 @@ class Path_plan:
             interior_parts + headland_parts,
             gcp, Application_width, cell_size=0.25
         )
-        print(f"Covered area: {stats['covered_area_m2'] / 10000:.3f} ha")
-        print(f"Uncovered area: {stats['uncovered_area_m2'] / 10000:.3f} ha")
-        print(f"Overlapped area: {stats['overlapped_area_m2'] / 10000:.3f} ha")
+        print(f"Covered area: {stats['covered_area_m2'] / 4047:.3f} ac")
+        print(f"Uncovered area: {stats['uncovered_area_m2'] / 4047:.3f} ac")
+        print(f"Overlapped area: {stats['overlapped_area_m2'] / 4047:.3f} ac")
         print(f"Coverage: {stats['coverage_percent']:.2f}%")
         print(f"===========================")
 
