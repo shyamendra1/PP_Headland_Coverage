@@ -427,9 +427,9 @@
         <input type="range" id="pathSlider" min="0" max="1000" value="0" step="1" disabled oninput="sliderChanged()"
             aria-label="Path progress">
         <div class="coverage-stats">
-            <div>Covered<strong id="coveredArea">0.00 m²</strong></div>
-            <div>Uncovered<strong id="uncoveredArea">0.00 m²</strong></div>
-            <div>Overlapped<strong id="overlapArea">0.00 m²</strong></div>
+            <div>Covered<strong id="coveredArea">0.00 ac</strong></div>
+            <div>Uncovered<strong id="uncoveredArea">0.00 ac</strong></div>
+            <div>Overlapped<strong id="overlapArea">0.00 ac</strong></div>
             <div>Coverage<strong id="coveragePercent">0.0%</strong></div>
         </div>
         <div class="coverage-legend"><i style="background:#39d986"></i>Covered once <i
@@ -624,9 +624,9 @@
         }
         function metrics() {
             const a = grid ? grid.cell * grid.cell : 0, total = grid ? grid.total : 0, covered = grid ? grid.covered : 0, overlap = grid ? grid.overlapped : 0;
-            el("coveredArea").textContent = `${(covered * a).toFixed(2)} m²`;
-            el("uncoveredArea").textContent = `${((total - covered) * a).toFixed(2)} m²`;
-            el("overlapArea").textContent = `${(overlap * a).toFixed(2)} m²`;
+            el("coveredArea").textContent = `${((covered * a)/4047).toFixed(2)} ac`;
+            el("uncoveredArea").textContent = `${(((total - covered) * a)/4047).toFixed(2)} ac`;
+            el("overlapArea").textContent = `${((overlap * a)/4047).toFixed(2)} ac`;
             el("coveragePercent").textContent = `${(total ? 100 * covered / total : 0).toFixed(1)}%`;
         }
         function locate(distance) {
