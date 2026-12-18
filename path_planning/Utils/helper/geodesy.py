@@ -1,4 +1,4 @@
-from math import atan2, radians, cos, sin, asin, sqrt, degrees, pi, tan
+from math import acos, atan2, ceil, cos, degrees, hypot, pi, radians, sin, asin, sqrt, tan
 import math
 import json
 import geopandas as gpd
@@ -191,23 +191,298 @@ class Geodesy:
             right = Geodesy.douglas_peucker(points[index:], epsilon)
             return left[:-1] + right
         else:
-            return [start, end]   '''             
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
+            return [start, end]   '''
+
+    # Headland geometry and path helpers.
+
+    @staticmethod
+    def mod(a):
+        return a % (2*pi)
+
+
+    @staticmethod
+    def difference(a, b):
+        return (a-b+180) % 360 - 180
+
+
+    @staticmethod
+    def area_sign(poly):
+        return sum(poly[i][1]*poly[(i+1)%len(poly)][0] -
+                   poly[(i+1)%len(poly)][1]*poly[i][0] for i in range(len(poly)))
+
+
+    @staticmethod
+    def inside(p, poly):
+        lat, lon = p
+        flag = False
+        for a, b in zip(poly, poly[1:] + poly[:1]):
+            if (a[0] > lat) != (b[0] > lat):
+                if lon < a[1] + (lat-a[0])*(b[1]-a[1])/(b[0]-a[0]):
+                    flag = not flag
+        return flag
+
+
+    @staticmethod
+    def vec(p):
+        a,b=map(radians,p)
+        return (cos(a)*cos(b), cos(a)*sin(b), sin(a))
+
+
+    @staticmethod
+    def cross(a,b):
+        return (a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0])
+
+
+    @staticmethod
+    def norm(a):
+        n=sqrt(sum(v*v for v in a))
+        if n < 1e-14:
+            raise ValueError('Parallel or degenerate offset edges')
+        return tuple(v/n for v in a)
+
+
+    @staticmethod
+    def intersection(a,b,c,d,near):
+        n=Geodesy.norm(Geodesy.cross(Geodesy.norm(Geodesy.cross(Geodesy.vec(a),Geodesy.vec(b))), Geodesy.norm(Geodesy.cross(Geodesy.vec(c),Geodesy.vec(d)))))
+        pts=[]
+        for s in (1,-1):
+            x,y,z=(s*v for v in n)
+            pts.append([degrees(atan2(z,hypot(x,y))),degrees(atan2(y,x))])
+        return min(pts,key=lambda p:Geodesy.distancebet(p,near))
+
+
+    @staticmethod
+    def offset_ring(poly, distance):
+        n=len(poly)
+        inward=-90 if Geodesy.area_sign(poly)>0 else 90
+        edges=[]
+        for i in range(n):
+            a,b=poly[i],poly[(i+1)%n]
+            bearing=Geodesy.angle(a,b)[0]+inward
+            edges.append((Geodesy.points(a,distance,bearing),Geodesy.points(b,distance,bearing)))
+        out=[Geodesy.intersection(*edges[i-1],*edges[i],poly[i]) for i in range(n)]
+        if any(not Geodesy.inside(p,poly) for p in out):
+            raise ValueError('Offset leaves the field; concave or narrow field needs a polygon-offset planner')
+        if Geodesy.area_sign(out)*Geodesy.area_sign(poly)<=0:
+            raise ValueError('Offset polygon collapsed')
+        return out
+
+
+    @staticmethod
+    def rounded_ring(poly, radius, step=0.35, with_edges=False):
+        n=len(poly); tang=[]
+        for i in range(n):
+            prev,v,nxt=poly[i-1],poly[i],poly[(i+1)%n]
+            incoming=Geodesy.angle(prev,v)[0]; outgoing=Geodesy.angle(v,nxt)[0]
+            turn=Geodesy.difference(outgoing,incoming)
+            if abs(turn)<0.01:
+                tang.append((v,v,[],incoming,outgoing)); continue
+            if abs(turn)>=175:
+                raise ValueError('Headland corner too sharp for this fillet')
+            trim=radius*tan(radians(abs(turn))/2)
+            if trim >= min(Geodesy.distancebet(prev,v),Geodesy.distancebet(v,nxt))/2 - 0.02:
+                raise ValueError('Insufficient edge length for minimum-radius corner')
+            entry=Geodesy.points(v,trim,incoming+180)
+            exit=Geodesy.points(v,trim,outgoing)
+            side=1 if turn>0 else -1
+            center=Geodesy.points(entry,radius,incoming+side*90)
+            radial=Geodesy.angle(center,entry)[0]
+            count=max(2,ceil(radius*radians(abs(turn))/step))
+            arc=[Geodesy.points(center,radius,radial+side*abs(turn)*j/count)
+                 for j in range(1,count)]
+            tang.append((entry,exit,arc,incoming,outgoing))
+        for i in range(n):
+            if Geodesy.distancebet(tang[i][1],tang[(i+1)%n][0])<0.05:
+                raise ValueError('Adjacent corner fillets overlap')
+        # Entry at each vertex, arc, exit, then straight to next entry.
+        out=[]; exits=[]; entries=[]
+        for entry,exit,arc,_,_ in tang:
+            entries.append(len(out))
+            out.extend([entry]+arc+[exit])
+            exits.append(len(out)-1)
+        edges=[(exits[i],entries[(i+1)%n]) for i in range(n)]
+        return (out,edges) if with_edges else out
+
+
+    @staticmethod
+    def dubins_options(start,heading,goal,goal_heading,radius):
+        """Six analytic Dubins families; sample geodesically, not in projected XY."""
+        d=Geodesy.distancebet(start,goal)/radius
+        theta=radians(heading-Geodesy.angle(start,goal)[0])
+        alpha=Geodesy.mod(-theta); beta=Geodesy.mod(radians(heading-goal_heading)-theta)
+        sa,sb,ca,cb=sin(alpha),sin(beta),cos(alpha),cos(beta)
+        cab=cos(alpha-beta)
+        solutions=[]
+        def add(mode,p2,t,p,q):
+            if p2>=-1e-10:
+                solutions.append((mode,(Geodesy.mod(t),sqrt(max(0,p2)) if p is None else p,Geodesy.mod(q))))
+        x=2+d*d-2*cab+2*d*(sa-sb)
+        if x>=0:
+            tmp=atan2(cb-ca,d+sa-sb); add('LSL',x,-alpha+tmp,None,beta-tmp)
+        x=2+d*d-2*cab+2*d*(sb-sa)
+        if x>=0:
+            tmp=atan2(ca-cb,d-sa+sb); add('RSR',x,alpha-tmp,None,-beta+tmp)
+        x=-2+d*d+2*cab+2*d*(sa+sb)
+        if x>=0:
+            p=sqrt(x); tmp=atan2(-ca-cb,d+sa+sb)-atan2(-2,p)
+            add('LSR',x,-alpha+tmp,p,-beta+tmp)
+        x=-2+d*d+2*cab-2*d*(sa+sb)
+        if x>=0:
+            p=sqrt(x); tmp=atan2(ca+cb,d-sa-sb)-atan2(2,p)
+            add('RSL',x,alpha-tmp,p,beta-tmp)
+        x=(6-d*d+2*cab+2*d*(sa-sb))/8
+        if abs(x)<=1:
+            p=Geodesy.mod(2*pi-acos(x)); t=Geodesy.mod(alpha-atan2(ca-cb,d-sa+sb)+p/2)
+            add('RLR',0,t,p,alpha-beta-t+p)
+        x=(6-d*d+2*cab+2*d*(-sa+sb))/8
+        if abs(x)<=1:
+            p=Geodesy.mod(2*pi-acos(x)); t=Geodesy.mod(-alpha-atan2(ca-cb,d+sa-sb)+p/2)
+            add('LRL',0,t,p,beta-alpha-t+p)
+        return sorted(solutions,key=lambda x:sum(x[1]))
+
+
+    @staticmethod
+    def sample_dubins(start,heading,goal,goal_heading,radius,mode,lengths,step):
+        path=[start]; p=start; h=heading
+        for action,amount in zip(mode,lengths):
+            if amount<1e-10: continue
+            length=amount*radius
+            count=max(1,ceil(length/step))
+            origin=p; initial=h
+            for j in range(1,count+1):
+                q=amount*j/count
+                if action=='S':
+                    p=Geodesy.points(origin,q*radius,initial); h=initial
+                else:
+                    side=-1 if action=='L' else 1
+                    center=Geodesy.points(origin,radius,initial+side*90)
+                    p=Geodesy.points(center,radius,Geodesy.angle(center,origin)[0]+side*degrees(q))
+                    h=(initial+side*degrees(q))%360
+                path.append(p)
+        if Geodesy.distancebet(p,goal)>0.15 or abs(Geodesy.difference(h,goal_heading))>1:
+            return None
+        path[-1]=goal
+        return path
+
+
+    @staticmethod
+    def footprint_valid(path,boundary,width,vehicle_half_width,front=0,rear=0,step=0.35):
+        """Check swept tractor/implement cross-sections, including front/rear overhang."""
+        half=max(width/2,vehicle_half_width)
+        for i,p in enumerate(path):
+            a=path[max(0,i-1)]; b=path[min(len(path)-1,i+1)]
+            if Geodesy.distancebet(a,b)<0.01: continue
+            h=Geodesy.angle(a,b)[0]
+            for longitudinal in (-rear,0,front):
+                q=Geodesy.points(p,longitudinal,h)
+                for lateral in (-half,0,half):
+                    pt=Geodesy.points(q,lateral,h+90)
+                    if not Geodesy.inside(pt,boundary): return False
+        return True
+
+
+    @staticmethod
+    def distance_along(start, bearing, point):
+        d=Geodesy.distancebet(start,point)
+        return d*cos(radians(Geodesy.difference(Geodesy.angle(start,point)[0],bearing)))
+
+
+    @staticmethod
+    def point_on_edge(ring, edge, along):
+        a,b=ring[edge[0]],ring[edge[1]]
+        h=Geodesy.angle(a,b)[0]
+        return Geodesy.points(a,along,h)
+
+
+    @staticmethod
+    def smooth_shift_length(lateral,radius):
+        """Solve the forward run for a sinusoidal-curvature S at k_max=1/radius."""
+        if lateral<=0:
+            raise ValueError('Adjacent pass spacing must be positive')
+        def displacement(length):
+            n=max(48,ceil(length/.15)); ds=length/n
+            heading=0.; sideways=0.
+            for i in range(n):
+                mid=(i+.5)*ds
+                angle=length/(2*pi*radius)*(1-cos(2*pi*mid/length))
+                heading+=ds*cos(angle)
+                sideways+=ds*sin(angle)
+            return sideways
+        # Keep heading within 90 degrees of the side's forward direction.
+        high=(pi*pi/2-.02)*radius
+        if displacement(high)<lateral:
+            raise ValueError('Headland pass spacing too large for monotone smooth S-shift')
+        low=0.
+        for _ in range(40):
+            mid=(low+high)/2
+            if displacement(mid)<lateral: low=mid
+            else: high=mid
+        return (low+high)/2
+
+
+    @staticmethod
+    def s_lane_change(start,heading,lateral,radius,side,step=0.20,length=None):
+        """Continuous-curvature geodesic S: k(s)=side*sin(2*pi*s/L)/R.
+
+        Heading and curvature are zero relative to the straight at both ends.
+        """
+        length=length or Geodesy.smooth_shift_length(lateral,radius)
+        count=max(48,ceil(length/step)); ds=length/count
+        points=[start]; pose=start
+        for j in range(count):
+            mid=(j+.5)*ds
+            angle=length/(2*pi*radius)*(1-cos(2*pi*mid/length))
+            pose=Geodesy.points(pose,ds,heading+side*degrees(angle))
+            points.append(pose)
+        return points
+
+
+    @staticmethod
+    def segment_of_ring(ring,edge,start,end,full=False):
+        """Travel forward from start to end on the selected straight edge."""
+        i,j=edge; n=len(ring)
+        h=Geodesy.angle(ring[i],ring[j])[0]
+        start_along=Geodesy.distance_along(ring[i],h,start)
+        end_along=Geodesy.distance_along(ring[i],h,end)
+        if start_along< -0.05 or end_along< -0.05:
+            raise ValueError('Spiral seam falls outside straight side')
+        if not full and start_along <= end_along + 0.05:
+            raise ValueError('Spiral seam has insufficient working run')
+        if full and Geodesy.distancebet(start,end)>0.03:
+            raise ValueError('Outer-loop closure point mismatch')
+        out=[start]
+        k=j
+        while True:
+            out.append(ring[k]); k=(k+1)%n
+            if k==i: break
+        out.append(ring[i]); out.append(end)
+        return out
+
+
+    @staticmethod
+    def densify(path,step=0.35):
+        out=[path[0]]
+        for a,b in zip(path,path[1:]):
+            d=Geodesy.distancebet(a,b)
+            if d<1e-5: continue
+            h=Geodesy.angle(a,b)[0]; n=max(1,ceil(d/step))
+            out.extend(Geodesy.points(a,d*j/n,h) for j in range(1,n))
+            out.append(b)
+        return out
+
+
+    @staticmethod
+    def start_connector(start,heading,goal,goal_heading,boundary,radius,width,
+                        vehicle_half_width,front,rear):
+        options=[]
+        for mode,lengths in Geodesy.dubins_options(start,heading,goal,goal_heading,radius):
+            # A full-circle-style CCC connector is never an acceptable entry to the spiral.
+            if mode not in ('LSL','RSR','RSL','LSR'): continue
+
+            if lengths[0]+lengths[2]>1.5*pi: continue
+            pts=Geodesy.sample_dubins(start,heading,goal,goal_heading,radius,mode,lengths,.25)
+            
+            if pts and Geodesy.footprint_valid(pts,boundary,width,vehicle_half_width,front,rear):
+                options.append((sum(lengths)*radius,pts))
+        return min(options,key=lambda item:item[0]) if options else None
 

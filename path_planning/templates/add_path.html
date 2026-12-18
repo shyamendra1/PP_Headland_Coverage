@@ -3,7 +3,8 @@
 
 <head>
     <meta charset="UTF-8">
-    <title>Old Logic - Simulator</title>
+    <title>New Logic - Headland Coverage
+    </title>
 
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css">
     <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
@@ -679,7 +680,7 @@
                 animationPath = samplePath(generatedPath, grid, width, cell);
                 initSimulator();
                 if (Array.isArray(result.head) && result.head.length > 1) headline = L.polyline(result.head, { color: "white", weight: 3 }).addTo(map);
-                pathPolyline = L.polyline(generatedPath, { color: "#3167ed", weight: 3, opacity: .7 }).addTo(map);
+                pathPolyline = L.polyline(generatedPath, { color: "yellow", weight: 3, opacity: .8 }).addTo(map);
                 status("Path ready. Press play or drag the slider.", "#7df2a4");
             } catch (e) { if (version !== requestVersion) return; console.error(e); clear(); status(`Path generation failed: ${e.message}`, "#ff7777"); }
         }
